@@ -1,6 +1,6 @@
 /* Ossatura — app.js (Phase 0 shell). Renders only into #view. */
 'use strict';
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const $ = s => document.querySelector(s);
 const en = s => `<bdi>${esc(s)}</bdi>`;                       // isolate Latin inside Arabic
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -43,20 +43,34 @@ async function resolveKey() {
 /* ---------- shell ---------- */
 function renderNav() {
   $('#nav').innerHTML = NAV.map(n => n.sep ? '<div class="sep"></div>' :
-    `<button data-go="${n.id}" class="${route === n.id || route.startsWith(n.id + ':') ? 'on' : ''}"><span class="code">${esc(n.code)}</span><span>${n.en ? en(n.ar) : esc(n.ar)}</span>${n.dot ? '<span class="dot"></span>' : ''}</button>`).join('');
+    `<button data-go="${n.id}" class="${route === n.id || route.startsWith(n.id + ':') ? 'on' : ''}"><span class="code">${esc(n.code)}</span><span>${n.en ? en(n.ar) : esc(n.ar)}</span>${n.dot && typeof Study !== 'undefined' && Study.redCount() ? '<span class="dot"></span>' : ''}</button>`).join('');
 }
 function go(r) {
   route = r; renderNav(); $('#shell').classList.remove('open');
-  const [base, arg] = r.split(':');
-  const v = $('#view');
-  if (base === 'home') { $('#title').innerHTML = en('Dashboard'); v.innerHTML = viewHome(); }
-  else if (base === 'note') { $('#title').innerHTML = en('Red Note'); v.innerHTML = viewNote(); }
-  else if (base === 'settings') { $('#title').innerHTML = en('Settings'); v.innerHTML = viewSettings(); }
-  else if (base === 'sec') { const s = SECTIONS.find(x => x.id === arg); $('#title').innerHTML = en(s.id + ' — ' + s.name); v.innerHTML = viewSection(s); }
+  const i = r.indexOf(':'), base = i < 0 ? r : r.slice(0, i), arg = i < 0 ? '' : r.slice(i + 1);
+  const v = $('#view'), T = h => { $('#title').innerHTML = h; };
+  if (base === 'home') { T(en('Dashboard')); v.innerHTML = Study.homeTop() + viewHome(); }
+  else if (base === 'note') { T(en('Red Note')); v.innerHTML = Study.viewNote(); }
+  else if (base === 'settings') { T(en('Settings')); v.innerHTML = viewSettings(); }
+  else if (base === 'sec') { const s = SECTIONS.find(x => x.id === arg); T(en(s.id + ' — ' + s.name)); v.innerHTML = s.id === 'A' ? `<p class="muted">${esc(s.ar)}</p>` + Study.viewSection('A') : viewSection(s); }
+  else if (base === 'unit') { const u = Content.unit(arg); T(en(u.id + ' — ' + u.name)); v.innerHTML = Study.viewUnit(arg); }
+  else if (base === 'lesson') { const L = Content.lesson(arg); T(en(L.title)); v.innerHTML = Study.viewLesson(arg); }
+  else if (base === 'worksheet') { T(en('Worksheet — ' + arg)); v.innerHTML = Study.viewWorksheet(arg); }
+  else if (base === 'study') { T(en('Session')); v.innerHTML = arg; }
   scrollTo(0, 0);
+}
+function runStudy(html) { route = 'study'; renderNav(); $('#title').innerHTML = en('Session'); $('#view').innerHTML = html; scrollTo(0, 0); const t = $('#typed'); if (t) t.focus(); }
+function afterAnswer(res) {
+  if (!res) return;
+  if (res.card !== undefined) return runStudy(res.card);
+  if (res.fb === null) return runStudy(Study.next());          // exam: straight to next question
+  if (res.fb) { $('#fb').innerHTML = res.fb; const b = $('#fb .btn'); if (b) b.focus(); }
 }
 function chooseSection(id) {           // ask which part to open before navigating
   const s = SECTIONS.find(x => x.id === id);
+  if (id === 'A') return modal(`<header><span>${en('A — Nervi Studio')} · عايز تفتح أنهي جزء؟</span><button class="x" data-close>×</button></header>
+    <button class="opt" data-open="sec:A"><b>${en('Overview')}</b><span class="muted small">كل وحدات القسم</span></button>
+    ${Content.units().filter(u => u.sec === 'A').map(u => u.ready ? `<button class="opt" data-open="unit:${u.id}"><b class="en">${u.id}</b><span>${en(u.name)}</span></button>` : `<div class="opt muted"><b class="en">${u.id}</b><span>${en(u.name)} · قريبًا</span></div>`).join('')}`);
   modal(`<header><span>${en(s.id + ' — ' + s.name)} · عايز تفتح أنهي جزء؟</span><button class="x" data-close>×</button></header>
     <button class="opt" data-open="sec:${s.id}"><b>${en('Overview')}</b><span class="muted small">نظرة عامة على القسم</span></button>
     ${s.units.map((u, i) => `<button class="opt" data-open="sec:${s.id}"><b class="en">${String(i + 1).padStart(2, '0')}</b><span>${en(u)}</span></button>`).join('')}`);
@@ -77,30 +91,17 @@ function devices() {
   return Object.keys(seen).map(d => ({ d, name: names[d] || '—', last: seen[d] }));
 }
 function viewHome() {
-  const si = Sync.info(), inf = Store.info(), devs = devices();
-  const pings = Store.all().filter(e => e[2] === 'ping').slice(-12).reverse();
-  const names = Object.fromEntries(devs.map(x => [x.d, x.name]));
-  return `
-  <section class="hero">${heroSVG()}<h2>OSSATURA</h2><p>الهيكل اللي هيشيل كل حاجة هتتعلمها. ${en('Phase 0')}: نتأكد إن المزامنة مضمونة ١٠٠٪ قبل أي محتوى.</p></section>
-  <div class="grid">
-    <div class="cell"><div class="k">Events</div><div class="v">${Store.size()}</div><div class="s">كل حاجة بتعملها = حدث محفوظ</div></div>
-    <div class="cell"><div class="k">Cloud</div><div class="v">${si.pending ? si.pending + ' ⇡' : '✓'}</div><div class="s">${si.pending ? 'مستني يترفع' : 'كله مترفع'}</div></div>
-    <div class="cell"><div class="k">Devices</div><div class="v">${devs.length}</div><div class="s">${devs.map(x => en(x.name)).join(' · ')}</div></div>
-    <div class="cell"><div class="k">Last sync</div><div class="v small">${si.lastOk ? new Date(si.lastOk).toTimeString().slice(0, 8) : '—'}</div><div class="s">${inf.persisted ? 'تخزين دائم ✓' : 'تخزين عادي'}</div></div>
-  </div>
-  <h3 class="sec"><bdi>Sync test</bdi></h3>
-  <div class="panel">
-    <p class="small">سمّي الجهاز ده (مثلاً ${en('PC')} أو ${en('iPhone')})، وبعدين اضغط "نبضة" على كل جهاز وشوفها بتظهر على التاني.</p>
-    <div class="row"><input id="devName" placeholder="Device name" value="${esc(names[inf.dev] === '—' ? '' : names[inf.dev] || '')}"><button class="btn ghost" data-act="name">احفظ الاسم</button><button class="btn" data-act="ping">نبضة ●</button></div>
-    <ul class="list">${pings.map(e => `<li><span>${en(names[e[0].split('.')[0]] || e[0].split('.')[0])}</span><span class="mono">${e[0]}</span><span class="mono muted">${fmtT(e[1])}</span></li>`).join('') || '<li class="muted">لسه مفيش نبضات</li>'}</ul>
-  </div>
-  <h3 class="sec"><bdi>Curriculum</bdi></h3>
-  <div class="units">${SECTIONS.map(s => `<div class="unit"><div class="n">${s.id}</div><div class="t">${en(s.name)}</div><div class="small muted">${esc(s.ar)}</div><span class="lock">${en('Phase 2+')}</span></div>`).join('')}</div>`;
+  return `<h3 class="sec"><bdi>Curriculum</bdi></h3>
+  <div class="units">${SECTIONS.map(s => `<div class="unit click" data-go="sec:${s.id}"><div class="n">${s.id}</div><div class="t">${en(s.name)}</div><div class="small muted">${esc(s.ar)}</div><span class="lock">${en(s.id === 'A' ? 'A1 ready' : 'Phase 2+')}</span></div>`).join('')}</div>`;
 }
-function viewNote() {
-  return `<div class="note"><h3 style="margin-top:0">النوتة الحمرا</h3>
-  <p>هنا هتلاقي ملخصاتي لكل درس، مترتبة باللي قرّبت تنساه الأول. النقطة الحمرا في القائمة معناها إن فيه حاجة لازم تتراجع.</p>
-  <p class="muted small">هتشتغل في ${en('Phase 1')} مع محرك النسيان.</p></div>`;
+function viewSyncTest() {
+  const inf = Store.info(), devs = devices();
+  const pings = Store.all().filter(e => e[2] === 'ping').slice(-8).reverse();
+  const names = Object.fromEntries(devs.map(x => [x.d, x.name]));
+  return `<h3 class="sec"><bdi>Sync test</bdi></h3>
+  <div class="panel"><p class="small">الأجهزة: ${devs.map(x => en(x.name)).join(' · ')}</p>
+    <div class="row"><input id="devName" placeholder="Device name" value="${esc(names[inf.dev] === '—' ? '' : names[inf.dev] || '')}"><button class="btn ghost" data-act="name">احفظ الاسم</button><button class="btn" data-act="ping">نبضة ●</button></div>
+    <ul class="list">${pings.map(e => `<li><span>${en(names[e[0].split('.')[0]] || e[0].split('.')[0])}</span><span class="mono muted">${fmtT(e[1])}</span></li>`).join('') || '<li class="muted">لسه مفيش نبضات</li>'}</ul></div>`;
 }
 function viewSection(s) {
   return `<p class="muted">${esc(s.ar)}</p>
@@ -118,6 +119,7 @@ function viewSettings() {
     <button class="btn" data-act="export">صدّر ${en('backup')}</button>
     <label class="btn ghost">استورد ${en('backup')}<input type="file" id="imp" accept=".json,application/json" hidden></label>
   </div><p class="small muted" id="impMsg">الاستيراد بيضيف بس، عمره ما بيمسح حاجة.</p></div>
+  ${viewSyncTest()}
   <h3 class="sec"><bdi>Diagnostics</bdi></h3>
   <div class="panel"><ul class="list" style="margin:0">
     <li><span>Device</span><span class="mono">${inf.dev} · seq ${inf.seq}</span></li>
@@ -145,7 +147,18 @@ function download(name, text) {
   a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
 }
-async function act(name) {
+async function act(name, t) {
+  const [a, arg] = name.split(':');
+  const sres = Study.handle(t, a); if (sres) return afterAnswer(sres);
+  if (['next', 'flag', 'order-reset', 'order-done'].includes(a)) return;
+  if (a === 'session') return runStudy(Study.start('session'));
+  if (a === 'practice-unit') return runStudy(Study.start('unit', { u: arg }));
+  if (a === 'practice-lesson') return runStudy(Study.start('lesson', { l: arg }));
+  if (a === 'exam') return runStudy(Study.start('exam', { u: arg }));
+  if (a === 'placement') return runStudy(Study.start('placement', { u: arg }));
+  if (a === 'read') { await Store.add('les', { l: arg }); return runStudy(Study.start('lesson', { l: arg, fresh: true })); }
+  if (a === 'copyws') { const t2 = $('#wsText').value; try { await navigator.clipboard.writeText(t2); } catch (_) { const ta = $('#wsText'); ta.hidden = false; ta.select(); document.execCommand('copy'); ta.hidden = true; } return; }
+  if (a === 'togglekey') { document.querySelectorAll('.key').forEach(k => k.hidden = !k.hidden); return; }
   if (name === 'ping') { await Store.add('ping', {}); go(route); }
   else if (name === 'name') { const v = $('#devName').value.trim(); if (v) { await Store.add('device', { name: v.slice(0, 30) }); go(route); } }
   else if (name === 'copy') { const i = $('#link'); i.select(); try { await navigator.clipboard.writeText(i.value); } catch (_) { document.execCommand('copy'); } }
@@ -173,6 +186,8 @@ async function boot() {
   $('#ver').textContent = 'v' + VERSION;
   const r = await Store.init();
   document.addEventListener('click', e => {
+    const ch = e.target.closest('[data-ans],[data-chip]');
+    if (ch) { const r = Study.handle(ch, null); return afterAnswer(r); }
     const t = e.target.closest('[data-go],[data-act],[data-open],[data-close],#menuBtn,#chip');
     if (!t) { if (e.target === $('#modal')) closeModal(); return; }
     if (t.id === 'menuBtn') return $('#shell').classList.toggle('open');
@@ -180,23 +195,28 @@ async function boot() {
     if (t.dataset.close !== undefined) return closeModal();
     if (t.dataset.open) { closeModal(); return go(t.dataset.open); }
     if (t.dataset.go) { if (t.dataset.go.startsWith('sec:')) return chooseSection(t.dataset.go.slice(4)); return go(t.dataset.go); }
-    if (t.dataset.act) act(t.dataset.act);
+    if (t.dataset.act) act(t.dataset.act, t);
   });
+  document.addEventListener('submit', e => { if (e.target.matches('[data-typed]')) { e.preventDefault(); const r = Study.onTyped($('#typed').value); if (r !== undefined) afterAnswer({ fb: r }); } });
+  document.addEventListener('keydown', e => { if (route !== 'study') return; if (e.key === 'Enter' && $('#fb .btn') && document.activeElement.id !== 'typed') { e.preventDefault(); act('next', null); } else if (/^[1-4]$/.test(e.key) && document.activeElement.tagName !== 'INPUT') { const b = document.querySelectorAll('.opt')[+e.key - 1]; if (b && !b.disabled) b.click(); } });
   document.addEventListener('change', e => { if (e.target.id === 'imp' && e.target.files[0]) importFile(e.target.files[0]); });
   document.addEventListener('click', e => { if (e.target.closest('#shell.open') && !e.target.closest('#side') && !e.target.closest('#menuBtn')) $('#shell').classList.remove('open'); }, true);
   renderNav();
   KEY = await resolveKey();
   if (!KEY) return viewSetup();
   if (!devices().some(d => d.d === Store.meta().dev)) await Store.add('device', { name: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : 'PC' });
-  Store.on(() => { if (route === 'home' && !document.activeElement?.matches('input')) go('home'); });
+  Study.init();
+  Store.on((evs, src) => { if (src !== 'local' && route === 'home' && !document.activeElement?.matches('input')) go('home'); else renderNav(); });
   Sync.start(KEY, s => {
     const c = $('#chip'); c.dataset.s = s.state;
     const label = { ok: 'synced', sync: 'syncing', offline: 'offline', error: 'error', idle: '…' }[s.state];
     c.querySelector('span').textContent = `${label} · ${new Date(s.at).toTimeString().slice(0, 5)} · ${s.reason}`;
     c.title = s.reason;
   });
-  go('home');
-  window.__oss = { r, Store, Sync };     // test hook
+  const today = new Date().toISOString().slice(0, 10);
+  let seenToday = null; try { seenToday = localStorage.getItem('oss_noteday'); } catch (_) {}
+  if (Engine.daysAway() >= 2 && seenToday !== today && Study.redCount()) { try { localStorage.setItem('oss_noteday', today); } catch (_) {} go('note'); } else go('home');
+  window.__oss = { r, Store, Sync, Engine, Study, Content };     // test hook
 }
 
 if ('serviceWorker' in navigator) {
