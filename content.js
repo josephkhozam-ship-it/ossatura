@@ -37,9 +37,12 @@ const Content = (() => {
   /* plain text → safe HTML; Latin runs isolated with <bdi> (prevents bidi breakage); **bold** */
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function rich(s) {
-    return esc(s)
-      .replace(/[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 .,’\-–()/+]*(?:&amp;[A-Za-zÀ-ÿ0-9 .,’\-–()/+]*)*[A-Za-zÀ-ÿ0-9.)]|[A-Za-zÀ-ÿ]/g, m => `<bdi>${m}</bdi>`)
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    s = String(s ?? '');
+    const re = /[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ0-9 .,’'&\-–()/+]*[A-Za-zÀ-ÿ0-9.)]|[A-Za-zÀ-ÿ]/g;
+    let out = '', last = 0;
+    for (const m of s.matchAll(re)) { out += esc(s.slice(last, m.index)) + '<bdi>' + esc(m[0]) + '</bdi>'; last = m.index + m[0].length; }
+    out += esc(s.slice(last));
+    return out.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
   }
   const para = s => String(s).split(/\n\n+/).map(p => `<p>${rich(p)}</p>`).join('');
 

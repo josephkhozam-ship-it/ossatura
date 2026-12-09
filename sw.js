@@ -1,5 +1,5 @@
 /* Ossatura — cache-first service worker, versioned cache */
-const VERSION = 'oss-v0.2.0';
+const VERSION = 'oss-v0.2.1';
 const FILES = ['./', 'index.html', 'styles.css', 'store.js', 'sync.js', 'app.js', 'content.js', 'content-a1.js', 'figs.js', 'engine.js', 'study.js', 'manifest.json', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
