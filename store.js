@@ -6,6 +6,7 @@
 const Store = (() => {
   const DB_NAME = 'ossatura', EV = 'ev', META = 'meta';
   const LS_PREFIX = 'oss_ev_', LS_COUNT = 'oss_evc', LS_META = 'oss_meta', CHUNK = 400;
+  const LS_CAP = 1500000;   // chars: the origin's localStorage is shared with Andiamo — never crowd it out
   const events = new Map();          // id -> event
   let order = null;                  // cached sorted array
   let db = null, meta = {}, listeners = [], lsChunks = [], lsTrimmed = false;
@@ -80,6 +81,14 @@ const Store = (() => {
       lsChunks[lsChunks.length - 1].push(e); touched.add(lsChunks.length - 1);
     }
     touched.forEach(lsWriteChunk);
+    // keep our share of the shared origin quota small: trim oldest chunks (IDB + cloud keep everything)
+    let total = lsChunks.reduce((a, c) => a + (c.length ? JSON.stringify(c).length : 2), 0);
+    for (let j = 0; total > LS_CAP && j < lsChunks.length - 1; j++) {
+      if (!lsChunks[j].length) continue;
+      total -= JSON.stringify(lsChunks[j]).length; lsChunks[j] = [];
+      try { localStorage.setItem(LS_PREFIX + j, '[]'); localStorage.setItem('oss_trim', '1'); } catch (_) {}
+      lsTrimmed = true;
+    }
   }
   function lsRebuild(all) {
     try { const n = +localStorage.getItem(LS_COUNT) || 0; for (let i = 0; i < n; i++) localStorage.removeItem(LS_PREFIX + i); } catch (_) {}
